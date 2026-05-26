@@ -1,0 +1,10 @@
+Publify Android Client
+
+This project is a fork of the NetBird Android client:
+https://github.com/netbirdio/android-client
+
+The embedded NetBird core source is included as a submodule:
+https://github.com/netbirdio/netbird
+
+Upstream copyright and license notices are preserved in the corresponding
+source files and LICENSE files.
