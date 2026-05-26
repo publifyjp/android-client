@@ -45,6 +45,10 @@ You can download and install the app from the Google Play Store:
 
 [<img src="https://play.google.com/intl/en_us/badges/images/generic/en-play-badge.png" alt="Get it on Google Play" height="80">](https://play.google.com/store/apps/details?id=io.netbird.client)
 
+## Network proxy support
+
+When Android provides a direct HTTP proxy on the effective non-VPN Wi-Fi or Ethernet network, the client forwards that proxy to the NetBird core through `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` before connecting. PAC and cellular proxy discovery are not supported.
+
 
 ## Building from source
 ### Requirements

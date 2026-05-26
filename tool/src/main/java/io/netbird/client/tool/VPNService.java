@@ -38,6 +38,7 @@ public class VPNService extends android.net.VpnService {
     private NetworkChangeDetector networkChangeDetector;
     private ConcreteNetworkAvailabilityListener networkAvailabilityListener;
     private EngineRestarter engineRestarter;
+    private AndroidProxyMonitor proxyMonitor;
     private android.content.BroadcastReceiver stopEngineReceiver;
 
     @Override
@@ -62,8 +63,11 @@ public class VPNService extends android.net.VpnService {
         // Create foreground notification before initializing engine
         fgNotification = new ForegroundNotification(this);
 
+        ConnectivityManager connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        AndroidProxyResolver proxyResolver = new AndroidProxyResolver(connectivityManager);
+
         engineRunner = new EngineRunner(this, notifier, tunAdapter, iFaceDiscover, versionName,
-                preferences.isTraceLogEnabled(), Version.isDebuggable(this), profileManager);
+                preferences.isTraceLogEnabled(), Version.isDebuggable(this), profileManager, proxyResolver);
         engineRunner.addServiceStateListener(serviceStateListener);
 
         // Create network availability listener after the engine runner so we
@@ -74,8 +78,18 @@ public class VPNService extends android.net.VpnService {
         engineRestarter = new EngineRestarter(engineRunner);
         networkAvailabilityListener.subscribe(engineRestarter);
 
-        networkChangeDetector = new NetworkChangeDetector(
-                (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE));
+        proxyMonitor = new AndroidProxyMonitor(connectivityManager, proxyResolver);
+        proxyMonitor.setProxyChangeListener(() -> {
+            if (engineRunner != null && engineRunner.isRunning()) {
+                Log.d(LOGTAG, "effective proxy changed, scheduling engine restart");
+                engineRestarter.onNetworkTypeChanged();
+            } else {
+                Log.d(LOGTAG, "effective proxy changed while engine is stopped");
+            }
+        });
+        proxyMonitor.register();
+
+        networkChangeDetector = new NetworkChangeDetector(connectivityManager);
         networkChangeDetector.subscribe(networkAvailabilityListener);
         networkChangeDetector.registerNetworkCallback();
 
@@ -97,7 +111,7 @@ public class VPNService extends android.net.VpnService {
                 this,
                 stopEngineReceiver,
                 filter,
-                Context.RECEIVER_NOT_EXPORTED
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         );
     }
 
@@ -151,6 +165,9 @@ public class VPNService extends android.net.VpnService {
         networkAvailabilityListener.unsubscribe();
         networkChangeDetector.unsubscribe();
         networkChangeDetector.unregisterNetworkCallback();
+        if (proxyMonitor != null) {
+            proxyMonitor.unregister();
+        }
         engineRestarter.cleanup();
 
         engineRunner.stop();
