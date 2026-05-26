@@ -35,6 +35,19 @@ final class ProxyNetworkCandidate {
         return hasInternet && !vpn && (transport == Transport.WIFI || transport == Transport.ETHERNET);
     }
 
+    int lowerNetworkPriority() {
+        switch (transport) {
+            case ETHERNET:
+                return 0;
+            case WIFI:
+                return 1;
+            case CELLULAR:
+            case OTHER:
+            default:
+                return 2;
+        }
+    }
+
     ProxySettings proxySettings() {
         return proxySettings;
     }

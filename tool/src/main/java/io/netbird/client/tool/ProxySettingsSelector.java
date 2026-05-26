@@ -7,14 +7,15 @@ final class ProxySettingsSelector {
     }
 
     static ProxySettings select(List<ProxyNetworkCandidate> candidates) {
-        ProxySettings activeNetworkSettings = null;
-        ProxySettings firstEligibleNoProxy = null;
-        ProxySettings firstEligiblePac = null;
+        boolean sawActiveNetwork = false;
         boolean activeNetworkIsVpn = false;
+        ProxyNetworkCandidate bestEligibleDirect = null;
+        ProxyNetworkCandidate bestEligiblePac = null;
+        ProxyNetworkCandidate bestEligibleNoProxy = null;
 
         for (ProxyNetworkCandidate candidate : candidates) {
             if (candidate.isActive()) {
-                activeNetworkSettings = candidate.proxySettings();
+                sawActiveNetwork = true;
                 activeNetworkIsVpn = candidate.isActiveVpn();
             }
 
@@ -27,28 +28,43 @@ final class ProxySettingsSelector {
                 return settings;
             }
 
-            if (activeNetworkIsVpn && settings.isDirect()) {
-                return settings;
+            if (settings.isDirect()) {
+                if (isPreferredLowerNetwork(candidate, bestEligibleDirect)) {
+                    bestEligibleDirect = candidate;
+                }
+                continue;
             }
 
-            if (settings.type() == ProxySettings.Type.PAC_UNSUPPORTED && firstEligiblePac == null) {
-                firstEligiblePac = settings;
+            if (settings.type() == ProxySettings.Type.PAC_UNSUPPORTED) {
+                if (isPreferredLowerNetwork(candidate, bestEligiblePac)) {
+                    bestEligiblePac = candidate;
+                }
+                continue;
             }
 
-            if (firstEligibleNoProxy == null) {
-                firstEligibleNoProxy = settings;
+            if (isPreferredLowerNetwork(candidate, bestEligibleNoProxy)) {
+                bestEligibleNoProxy = candidate;
             }
         }
 
-        if (activeNetworkSettings != null && !activeNetworkIsVpn) {
-            return activeNetworkSettings;
+        if (sawActiveNetwork && !activeNetworkIsVpn) {
+            return ProxySettings.none("active network is not an eligible Wi-Fi/Ethernet proxy source");
         }
-        if (firstEligiblePac != null) {
-            return firstEligiblePac;
+        if (bestEligibleDirect != null) {
+            return bestEligibleDirect.proxySettings();
         }
-        if (firstEligibleNoProxy != null) {
-            return firstEligibleNoProxy;
+        if (bestEligiblePac != null) {
+            return bestEligiblePac.proxySettings();
+        }
+        if (bestEligibleNoProxy != null) {
+            return bestEligibleNoProxy.proxySettings();
         }
         return ProxySettings.none("no eligible Wi-Fi/Ethernet network");
+    }
+
+    private static boolean isPreferredLowerNetwork(ProxyNetworkCandidate candidate,
+                                                   ProxyNetworkCandidate currentBest) {
+        return currentBest == null
+                || candidate.lowerNetworkPriority() < currentBest.lowerNetworkPriority();
     }
 }

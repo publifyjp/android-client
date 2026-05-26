@@ -37,6 +37,36 @@ public class ProxySettingsSelectorUnitTest {
     }
 
     @Test
+    public void shouldUseLowerDirectProxyWhenVpnActiveRegardlessOfCandidateOrder() {
+        ProxySettings selected = ProxySettingsSelector.select(Arrays.asList(
+                candidate(false, true, false, ProxyNetworkCandidate.Transport.WIFI,
+                        ProxySettings.none("lower wifi")),
+                candidate(false, true, false, ProxyNetworkCandidate.Transport.ETHERNET,
+                        ProxySettings.direct("lower ethernet", "172.16.0.95", 8080, Collections.emptyList())),
+                candidate(true, true, true, ProxyNetworkCandidate.Transport.OTHER,
+                        ProxySettings.none("vpn active"))
+        ));
+
+        assertTrue(selected.isDirect());
+        assertEquals("http://172.16.0.95:8080", selected.proxyUrl());
+    }
+
+    @Test
+    public void shouldPreferEthernetDirectProxyOverWifiWhenVpnActive() {
+        ProxySettings selected = ProxySettingsSelector.select(Arrays.asList(
+                candidate(false, true, false, ProxyNetworkCandidate.Transport.WIFI,
+                        ProxySettings.direct("lower wifi", "172.16.0.94", 8080, Collections.emptyList())),
+                candidate(false, true, false, ProxyNetworkCandidate.Transport.ETHERNET,
+                        ProxySettings.direct("lower ethernet", "172.16.0.95", 8080, Collections.emptyList())),
+                candidate(true, true, true, ProxyNetworkCandidate.Transport.OTHER,
+                        ProxySettings.none("vpn active"))
+        ));
+
+        assertTrue(selected.isDirect());
+        assertEquals("http://172.16.0.95:8080", selected.proxyUrl());
+    }
+
+    @Test
     public void shouldNotUseInactiveProxyWhenActiveWifiHasNoProxy() {
         ProxySettings selected = ProxySettingsSelector.select(Arrays.asList(
                 candidate(true, true, false, ProxyNetworkCandidate.Transport.WIFI,
@@ -52,7 +82,7 @@ public class ProxySettingsSelectorUnitTest {
     public void shouldIgnoreCellularDirectProxy() {
         ProxySettings selected = ProxySettingsSelector.select(Arrays.asList(
                 candidate(true, true, false, ProxyNetworkCandidate.Transport.CELLULAR,
-                        ProxySettings.none("active cellular")),
+                        ProxySettings.direct("active cellular", "172.16.0.93", 8080, Collections.emptyList())),
                 candidate(false, true, false, ProxyNetworkCandidate.Transport.WIFI,
                         ProxySettings.direct("stale wifi", "172.16.0.94", 8080, Collections.emptyList()))
         ));

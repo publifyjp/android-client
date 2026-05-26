@@ -15,6 +15,7 @@ class AndroidProxyMonitor {
     private final ConnectivityManager connectivityManager;
     private final AndroidProxyResolver proxyResolver;
     private final ConnectivityManager.NetworkCallback networkCallback;
+    private final ConnectivityManager.NetworkCallback defaultNetworkCallback;
     private Runnable proxyChangeListener;
     private ProxySettings currentSettings;
     private boolean registered;
@@ -45,6 +46,29 @@ class AndroidProxyMonitor {
                 evaluateChange("link properties changed");
             }
         };
+        this.defaultNetworkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(@NonNull Network network) {
+                evaluateChange("default network available");
+            }
+
+            @Override
+            public void onLost(@NonNull Network network) {
+                evaluateChange("default network lost");
+            }
+
+            @Override
+            public void onCapabilitiesChanged(@NonNull Network network,
+                                              @NonNull NetworkCapabilities networkCapabilities) {
+                evaluateChange("default network capabilities changed");
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(@NonNull Network network,
+                                                @NonNull LinkProperties linkProperties) {
+                evaluateChange("default network link properties changed");
+            }
+        };
     }
 
     void setProxyChangeListener(Runnable proxyChangeListener) {
@@ -60,11 +84,9 @@ class AndroidProxyMonitor {
 
         NetworkRequest request = new NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build();
         connectivityManager.registerNetworkCallback(request, networkCallback);
+        connectivityManager.registerDefaultNetworkCallback(defaultNetworkCallback);
         registered = true;
     }
 
@@ -77,6 +99,11 @@ class AndroidProxyMonitor {
             connectivityManager.unregisterNetworkCallback(networkCallback);
         } catch (Exception e) {
             Log.e(LOGTAG, "failed to unregister proxy network callback", e);
+        }
+        try {
+            connectivityManager.unregisterNetworkCallback(defaultNetworkCallback);
+        } catch (Exception e) {
+            Log.e(LOGTAG, "failed to unregister proxy default network callback", e);
         } finally {
             registered = false;
         }

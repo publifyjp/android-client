@@ -26,13 +26,17 @@ public class EnvVarPackager {
     }
 
     static void appendProxyEnvironment(EnvironmentWriter writer, ProxySettings proxySettings) {
+        String httpProxy = "";
+        String httpsProxy = "";
+        String noProxy = "";
         if (proxySettings != null && proxySettings.isDirect()) {
             String proxyUrl = proxySettings.proxyUrl();
-            writer.put(ProxySettings.HTTP_PROXY, proxyUrl);
-            writer.put(ProxySettings.HTTPS_PROXY, proxyUrl);
-            if (proxySettings.hasNoProxyValue()) {
-                writer.put(ProxySettings.NO_PROXY, proxySettings.noProxyValue());
-            }
+            httpProxy = proxyUrl;
+            httpsProxy = proxyUrl;
+            noProxy = proxySettings.noProxyValue();
         }
+        writer.put(ProxySettings.HTTP_PROXY, httpProxy);
+        writer.put(ProxySettings.HTTPS_PROXY, httpsProxy);
+        writer.put(ProxySettings.NO_PROXY, noProxy);
     }
 }
