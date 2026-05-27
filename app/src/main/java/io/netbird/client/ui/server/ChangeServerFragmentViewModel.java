@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import io.netbird.gomobile.android.Android;
 import io.netbird.gomobile.android.Auth;
+import io.netbird.gomobile.android.EnvList;
 import io.netbird.gomobile.android.ErrListener;
 import io.netbird.gomobile.android.SSOListener;
 
@@ -21,15 +22,79 @@ public class ChangeServerFragmentViewModel extends ViewModel {
         void execute();
     }
 
+    public interface EnvironmentProvider {
+        EnvList getEnvironmentVariables();
+    }
+
+    interface AuthClient {
+        void saveConfigIfSSOSupportedWithEnv(SSOListener listener, EnvList envList);
+
+        void loginWithSetupKeyAndSaveConfigWithEnv(
+                ErrListener listener,
+                String setupKey,
+                String deviceName,
+                EnvList envList
+        );
+    }
+
+    interface AuthFactory {
+        AuthClient create(String configFilePath, String managementServerAddress) throws Exception;
+    }
+
+    private static class GomobileAuthClient implements AuthClient {
+        private final Auth authenticator;
+
+        GomobileAuthClient(Auth authenticator) {
+            this.authenticator = authenticator;
+        }
+
+        @Override
+        public void saveConfigIfSSOSupportedWithEnv(SSOListener listener, EnvList envList) {
+            authenticator.saveConfigIfSSOSupportedWithEnv(listener, envList);
+        }
+
+        @Override
+        public void loginWithSetupKeyAndSaveConfigWithEnv(
+                ErrListener listener,
+                String setupKey,
+                String deviceName,
+                EnvList envList
+        ) {
+            authenticator.loginWithSetupKeyAndSaveConfigWithEnv(listener, setupKey, deviceName, envList);
+        }
+    }
+
+    private static class EnvironmentVariables {
+        private final EnvList envList;
+
+        EnvironmentVariables(EnvList envList) {
+            this.envList = envList;
+        }
+    }
+
     private final MutableLiveData<ChangeServerFragmentUiState> uiState;
     private final String configFilePath;
     private final String deviceName;
     private final Operation stopEngineCommand;
+    private final EnvironmentProvider environmentProvider;
+    private final AuthFactory authFactory;
 
-    public ChangeServerFragmentViewModel(String configFilePath, String deviceName, Operation stopEngineCommand) {
+    public ChangeServerFragmentViewModel(String configFilePath, String deviceName,
+                                         Operation stopEngineCommand,
+                                         EnvironmentProvider environmentProvider) {
+        this(configFilePath, deviceName, stopEngineCommand, environmentProvider,
+                (path, managementServerAddress) -> new GomobileAuthClient(Android.newAuth(path, managementServerAddress)));
+    }
+
+    ChangeServerFragmentViewModel(String configFilePath, String deviceName,
+                                  Operation stopEngineCommand,
+                                  EnvironmentProvider environmentProvider,
+                                  AuthFactory authFactory) {
         this.configFilePath = configFilePath;
         this.deviceName = deviceName;
         this.stopEngineCommand = stopEngineCommand;
+        this.environmentProvider = requireEnvironmentProvider(environmentProvider);
+        this.authFactory = authFactory;
 
         var state = new ChangeServerFragmentUiState.Builder()
                 .isUiEnabled(true)
@@ -38,9 +103,19 @@ public class ChangeServerFragmentViewModel extends ViewModel {
         this.uiState = new MutableLiveData<>(state);
     }
 
+    private static EnvironmentProvider requireEnvironmentProvider(EnvironmentProvider environmentProvider) {
+        if (environmentProvider == null) {
+            return () -> {
+                throw new IllegalStateException("Proxy environment provider is missing");
+            };
+        }
+        return environmentProvider;
+    }
+
     public static final CreationExtras.Key<String> CONFIG_FILE_PATH_KEY = new CreationExtras.Key<>() {};
     public static final CreationExtras.Key<String> DEVICE_NAME_KEY = new CreationExtras.Key<>() {};
     public static final CreationExtras.Key<Operation> STOP_ENGINE_COMMAND_KEY = new CreationExtras.Key<>() {};
+    public static final CreationExtras.Key<EnvironmentProvider> ENVIRONMENT_PROVIDER_KEY = new CreationExtras.Key<>() {};
 
     static final ViewModelInitializer<ChangeServerFragmentViewModel> initializer = new ViewModelInitializer<>(
             ChangeServerFragmentViewModel.class,
@@ -48,8 +123,10 @@ public class ChangeServerFragmentViewModel extends ViewModel {
                 String configFilePath = creationExtras.get(CONFIG_FILE_PATH_KEY);
                 String deviceName = creationExtras.get(DEVICE_NAME_KEY);
                 Operation stopEngineOperation = creationExtras.get(STOP_ENGINE_COMMAND_KEY);
+                EnvironmentProvider environmentProvider = creationExtras.get(ENVIRONMENT_PROVIDER_KEY);
 
-                return new ChangeServerFragmentViewModel(configFilePath, deviceName, stopEngineOperation);
+                return new ChangeServerFragmentViewModel(configFilePath, deviceName,
+                        stopEngineOperation, environmentProvider);
             }
     );
 
@@ -79,17 +156,22 @@ public class ChangeServerFragmentViewModel extends ViewModel {
 
     }
 
-    private Optional<Auth> getAuthenticator(String managementServerAddress) {
-        Auth authenticator;
-
+    private Optional<AuthClient> getAuthenticator(String managementServerAddress) {
         try {
-            authenticator = Android.newAuth(configFilePath, managementServerAddress);
+            return Optional.ofNullable(authFactory.create(configFilePath, managementServerAddress));
         } catch (Exception e) {
             emitErrorState(e);
             return Optional.empty();
         }
+    }
 
-        return Optional.ofNullable(authenticator);
+    private Optional<EnvironmentVariables> getEnvironmentVariables() {
+        try {
+            return Optional.of(new EnvironmentVariables(environmentProvider.getEnvironmentVariables()));
+        } catch (Exception e) {
+            emitErrorState(e);
+            return Optional.empty();
+        }
     }
 
     private void emitSuccessState() {
@@ -136,7 +218,13 @@ public class ChangeServerFragmentViewModel extends ViewModel {
             return;
         }
 
-        getAuthenticator(managementServerAddress).ifPresent((authenticator) -> authenticator.saveConfigIfSSOSupported(new SSOListener() {
+        Optional<AuthClient> authenticator = getAuthenticator(managementServerAddress);
+        Optional<EnvironmentVariables> environmentVariables = getEnvironmentVariables();
+        if (authenticator.isEmpty() || environmentVariables.isEmpty()) {
+            return;
+        }
+
+        authenticator.get().saveConfigIfSSOSupportedWithEnv(new SSOListener() {
             @Override
             public void onError(Exception e) {
                 emitErrorState(e);
@@ -147,7 +235,7 @@ public class ChangeServerFragmentViewModel extends ViewModel {
                 stopEngineCommand.execute();
                 emitSuccessState();
             }
-        }));
+        }, environmentVariables.get().envList);
     }
 
     public void loginWithSetupKey(String managementServerAddress, String setupKey) {
@@ -166,7 +254,13 @@ public class ChangeServerFragmentViewModel extends ViewModel {
             return;
         }
 
-        getAuthenticator(managementServerAddress).ifPresent((authenticator) -> authenticator.loginWithSetupKeyAndSaveConfig(new ErrListener() {
+        Optional<AuthClient> authenticator = getAuthenticator(managementServerAddress);
+        Optional<EnvironmentVariables> environmentVariables = getEnvironmentVariables();
+        if (authenticator.isEmpty() || environmentVariables.isEmpty()) {
+            return;
+        }
+
+        authenticator.get().loginWithSetupKeyAndSaveConfigWithEnv(new ErrListener() {
             @Override
             public void onError(Exception e) {
                 emitErrorState(e);
@@ -177,6 +271,6 @@ public class ChangeServerFragmentViewModel extends ViewModel {
                 stopEngineCommand.execute();
                 emitSuccessState();
             }
-        }, setupKey, deviceName));
+        }, setupKey, deviceName, environmentVariables.get().envList);
     }
 }

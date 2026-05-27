@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras;
 import io.netbird.client.R;
 import io.netbird.client.ServiceAccessor;
 import io.netbird.client.databinding.FragmentServerBinding;
+import io.netbird.client.tool.AndroidProxyEnvironment;
 import io.netbird.client.tool.Preferences;
 import io.netbird.client.tool.ProfileManagerWrapper;
 
@@ -117,11 +118,16 @@ public class ChangeServerFragment extends Fragment {
             throw new RuntimeException("Failed to get config path: " + e.getMessage(), e);
         }
 
+        Context applicationContext = requireContext().getApplicationContext();
+
         final var extras = new MutableCreationExtras(defaultExtras);
         extras.set(ChangeServerFragmentViewModel.CONFIG_FILE_PATH_KEY, configFilePath);
         extras.set(ChangeServerFragmentViewModel.DEVICE_NAME_KEY, deviceName());
         extras.set(ChangeServerFragmentViewModel.STOP_ENGINE_COMMAND_KEY,
                 (ChangeServerFragmentViewModel.Operation) () -> serviceAccessor.stopEngine());
+        extras.set(ChangeServerFragmentViewModel.ENVIRONMENT_PROVIDER_KEY,
+                (ChangeServerFragmentViewModel.EnvironmentProvider) () ->
+                        AndroidProxyEnvironment.getEnvironmentVariables(applicationContext));
         return extras;
     }
 

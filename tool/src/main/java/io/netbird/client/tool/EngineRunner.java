@@ -31,14 +31,16 @@ class EngineRunner {
     private final Set<ServiceStateListener> suppressedServiceStateListeners = ConcurrentHashMap.newKeySet();
     private final Set<Runnable> connectedObservers = ConcurrentHashMap.newKeySet();
     private final Client goClient;
+    private final AndroidProxyResolver proxyResolver;
     private ConnectionListener connectionListener;
 
     public EngineRunner(Context context, NetworkChangeListener networkChangeListener, TunAdapter tunAdapter,
                         IFaceDiscover iFaceDiscover, String versionName, boolean isTraceLogEnabled, boolean isDebuggable,
-                        ProfileManagerWrapper profileManager) {
+                        ProfileManagerWrapper profileManager, AndroidProxyResolver proxyResolver) {
         this.context = context;
         this.isDebuggable = isDebuggable;
         this.profileManager = profileManager;
+        this.proxyResolver = proxyResolver;
 
         goClient = Android.newClient(
                 androidSDKVersion(),
@@ -74,7 +76,8 @@ class EngineRunner {
         Runnable r = () -> {
             DNSWatch dnsWatch = new DNSWatch(context);
 
-            var envList = EnvVarPackager.getEnvironmentVariables(preferences);
+            ProxySettings proxySettings = proxyResolver.resolve();
+            var envList = EnvVarPackager.getEnvironmentVariables(preferences, proxySettings);
 
             // Initialize engine with current active profile
             // Get paths from Go ProfileManager instead of constructing them in Java
